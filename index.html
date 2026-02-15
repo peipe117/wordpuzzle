@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="專為華語教學設計的生字拼圖生成器，支援詞語配對與生字拆解，可自訂背景圖片與輸出高畫質 PDF。">
+    <meta name="author" content="Sophia Wong">
+    <title>華語生字拼圖生成器 | Chinese Word Puzzle Generator</title>
+    
+    <!-- 網頁圖示 (Favicon) -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧩</text></svg>">
+
+    <!-- 核心函式庫 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <!-- 字型資源 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Zhi+Mang+Xing&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-web/style.css" />
+
+    <style>
+        body { font-family: 'Noto Serif TC', serif; background-color: #f8fafc; }
+        
+        /* 自訂滾動條 */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* 畫布陰影 */
+        .canvas-shadow {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <div id="main-ui" class="max-w-7xl mx-auto px-4 py-6 md:py-10">
+        <!-- 標題區 -->
+        <header class="flex flex-col md:flex-row items-center justify-between mb-10 gap-6 border-b border-slate-200 pb-6">
+            <div class="flex items-center gap-5">
+                <div class="bg-emerald-600 text-white p-4 rounded-2xl shadow-lg transform rotate-3 hover:rotate-0 transition duration-300">
+                    <i data-lucide="puzzle" class="w-10 h-10"></i>
+                </div>
+                <div>
+                    <h1 class="text-3xl md:text-4xl font-black text-slate-800 tracking-tight" data-i18n="appTitle">華語生字拼圖生成器</h1>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-3">
+                <div class="relative">
+                    <select id="uiLang" class="appearance-none bg-white border border-slate-300 text-slate-700 text-sm rounded-xl py-2.5 pl-4 pr-10 font-bold outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-sm hover:bg-slate-50 transition" onchange="changeLanguage()">
+                        <option value="zh-TW">繁體中文</option>
+                        <option value="zh-CN">简体中文</option>
+                        <option value="en">English</option>
+                    </select>
+                    <i data-lucide="globe" class="w-4 h-4 absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                </div>
+                
+                <button onclick="handleDownloadPDF()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2.5 rounded-xl flex items-center gap-2 transition shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 font-bold">
+                    <i data-lucide="file-down" class="w-5 h-5"></i> <span data-i18n="downloadBtn">下載 PDF</span>
+                </button>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- 左側控制面板 -->
+            <div class="lg:col-span-4 space-y-6">
+                
+                <!-- 1. 模式切換 -->
+                <div class="bg-white p-1.5 rounded-2xl shadow-sm border border-slate-200 flex">
+                    <button id="btnPair" onclick="setMode('pair')" class="flex-1 py-3 rounded-xl font-bold transition text-sm flex items-center justify-center gap-2 text-slate-500 hover:bg-slate-50">
+                        <i data-lucide="link" class="w-4 h-4"></i> <span data-i18n="modePair">詞語配對</span>
+                    </button>
+                    <button id="btnSplit" onclick="setMode('split')" class="flex-1 py-3 rounded-xl font-bold transition text-sm flex items-center justify-center gap-2 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 shadow-sm">
+                        <i data-lucide="scissors" class="w-4 h-4"></i> <span data-i18n="modeSplit">生字拆解</span>
+                    </button>
+                </div>
+
+                <!-- 2. 詳細設定 -->
+                <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 space-y-6">
+                    
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2" data-i18n="labelTitle">標題</label>
+                        <input type="text" id="sheetTitle" value="第一課：生字拼圖" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition text-sm font-medium text-slate-700">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2" data-i18n="labelGrid">網格大小</label>
+                            <div class="relative">
+                                <select id="gridSize" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 appearance-none text-sm font-medium text-slate-700 cursor-pointer" onchange="generatePuzzle()">
+                                    <option value="2">2x2 (4格)</option>
+                                    <option value="3" selected>3x3 (9格)</option>
+                                    <option value="4">4x4 (16格)</option>
+                                </select>
+                                <i data-lucide="grid-3x3" class="w-4 h-4 absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-2" data-i18n="labelFont">字型風格</label>
+                            <div class="relative">
+                                <select id="fontStyle" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 appearance-none text-sm font-medium text-slate-700 cursor-pointer" onchange="generatePuzzle()">
+                                    <option value="KaiTi">標準楷體</option>
+                                    <option value="Zhi Mang Xing">手寫書法</option>
+                                    <option value="Noto Serif TC">明體</option>
+                                    <option value="Noto Sans SC">黑體</option>
+                                </select>
+                                <i data-lucide="type" class="w-4 h-4 absolute right-3 top-1/2 transform -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                         <div class="flex justify-between mb-2">
+                            <label class="text-xs font-bold text-slate-400 uppercase tracking-wider" data-i18n="labelSize">字體大小</label>
+                            <span id="fontSizeVal" class="text-xs font-mono text-emerald-600 font-bold bg-emerald-50 px-2 rounded">80</span>
+                         </div>
+                         <input type="range" id="fontSize" min="20" max="150" value="80" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600" oninput="document.getElementById('fontSizeVal').innerText = this.value; generatePuzzle()">
+                    </div>
+
+                    <!-- 背景圖片 -->
+                    <div class="bg-indigo-50 p-4 rounded-2xl border border-indigo-100">
+                        <label class="block text-xs font-bold text-indigo-400 uppercase tracking-wider mb-3 flex justify-between items-center">
+                            <span data-i18n="labelBgImage">背景圖片</span>
+                            <i data-lucide="image" class="w-4 h-4 text-indigo-300"></i>
+                        </label>
+                        
+                        <div class="flex items-center gap-2 mb-4">
+                            <label class="flex-1 cursor-pointer bg-white border border-indigo-200 rounded-xl px-4 py-2.5 text-sm text-indigo-600 hover:bg-indigo-50 hover:border-indigo-300 transition flex items-center justify-center gap-2 font-medium shadow-sm active:translate-y-0.5">
+                                <span id="bgFileName" class="truncate max-w-[120px]">上傳圖片...</span>
+                                <input type="file" id="bgImageUpload" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                            </label>
+                            <button onclick="clearBgImage()" class="bg-white text-rose-500 p-2.5 rounded-xl border border-rose-200 hover:bg-rose-50 hover:border-rose-300 transition shadow-sm" title="清除圖片">
+                                <i data-lucide="trash-2" class="w-5 h-5"></i>
+                            </button>
+                        </div>
+                        
+                        <div class="flex items-center gap-3">
+                            <i data-lucide="ghost" class="w-4 h-4 text-indigo-300"></i>
+                            <input type="range" id="bgOpacity" min="0.1" max="1.0" step="0.1" value="0.3" class="flex-1 h-2 bg-indigo-200 rounded-lg appearance-none cursor-pointer accent-indigo-500" oninput="generatePuzzle()">
+                            <span class="text-xs font-bold text-indigo-600 min-w-[3ch]" id="opacityVal">30%</span>
+                        </div>
+                    </div>
+                    
+                    <div class="space-y-3 pt-2">
+                        <label class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer transition border border-transparent hover:border-slate-100">
+                            <div class="relative flex items-center">
+                                <input type="checkbox" id="showHints" class="peer h-5 w-5 cursor-pointer appearance-none rounded-md border border-slate-300 transition-all checked:border-emerald-500 checked:bg-emerald-500" checked onchange="generatePuzzle()">
+                                <i data-lucide="check" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 text-white opacity-0 peer-checked:opacity-100"></i>
+                            </div>
+                            <span class="text-sm font-bold text-slate-600" data-i18n="optHints">顯示輔助圖形 (★ ● ▲)</span>
+                        </label>
+                        
+                        <label class="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer transition border border-transparent hover:border-slate-100">
+                            <div class="relative flex items-center">
+                                <input type="checkbox" id="fillEdges" class="peer h-5 w-5 cursor-pointer appearance-none rounded-md border border-slate-300 transition-all checked:border-emerald-500 checked:bg-emerald-500" checked onchange="generatePuzzle()">
+                                <i data-lucide="check" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 text-white opacity-0 peer-checked:opacity-100"></i>
+                            </div>
+                            <span class="text-sm font-bold text-slate-600" data-i18n="optDistractors">顯示外框字 (增加干擾)</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 3. 輸入區 -->
+                <div class="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col h-[400px]">
+                     <div class="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
+                        <h2 class="text-sm font-bold flex items-center gap-2 text-slate-700 uppercase tracking-wider">
+                            <i data-lucide="keyboard" class="w-4 h-4 text-emerald-500"></i> <span data-i18n="inputTitle">內容輸入</span>
+                        </h2>
+                        <div class="relative">
+                            <select id="lessonSelect" class="text-xs border border-slate-200 rounded-lg pl-2 pr-6 py-1.5 bg-slate-50 text-slate-600 outline-none cursor-pointer hover:border-emerald-400 transition font-medium appearance-none" onchange="loadLessonData()">
+                                <option value="">📚 快速載入課文...</option>
+                                <option value="1">第一課 (Lesson 1)</option>
+                                <option value="2">第二課 (Lesson 2)</option>
+                                <option value="3">第三課 (Lesson 3)</option>
+                                <option value="4">第四課 (Lesson 4)</option>
+                                <option value="5">第五課 (Lesson 5)</option>
+                                <option value="6">第六課 (Lesson 6)</option>
+                                <option value="7">第七課 (Lesson 7)</option>
+                                <option value="8">第八課 (Lesson 8)</option>
+                                <option value="9">第九課 (Lesson 9)</option>
+                                <option value="10">第十課 (Lesson 10)</option>
+                                <option value="11">第十一課 (Lesson 11)</option>
+                                <option value="12">第十二課 (Lesson 12)</option>
+                            </select>
+                            <i data-lucide="chevron-down" class="w-3 h-3 absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                        </div>
+                     </div>
+                    
+                    <textarea id="wordInput" class="flex-1 w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-mono text-base resize-none outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition leading-relaxed text-slate-700" 
+                    placeholder="" oninput="generatePuzzle()"></textarea>
+                    
+                    <div class="flex justify-between text-xs text-slate-400 mt-3 px-1">
+                        <span id="inputInstruction">請輸入生字...</span>
+                        <span id="wordCountBadge" class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold">0 / 0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側預覽 -->
+            <div class="lg:col-span-8">
+                <div class="bg-slate-100 p-8 md:p-12 rounded-3xl flex flex-col items-center justify-center min-h-[600px] border border-slate-200 relative overflow-hidden">
+                    <!-- Background Pattern -->
+                    <div class="absolute inset-0 opacity-5 pointer-events-none" style="background-image: radial-gradient(#94a3b8 1px, transparent 1px); background-size: 20px 20px;"></div>
+                    
+                    <div class="absolute top-6 left-8 text-slate-400 font-bold flex items-center gap-2 z-10">
+                        <i data-lucide="eye" class="w-5 h-5"></i> <span data-i18n="previewTitle">預覽 (A4)</span>
+                    </div>
+                    
+                    <canvas id="mainCanvas" class="canvas-shadow bg-white w-full h-auto rounded-md z-10 max-w-[600px]"></canvas>
+                </div>
+                
+                <div class="mt-6 p-4 rounded-2xl bg-amber-50 border border-amber-100 flex items-start gap-3 text-amber-800 text-sm">
+                    <i data-lucide="lightbulb" class="w-5 h-5 mt-0.5 shrink-0 text-amber-500"></i>
+                    <ul class="list-disc ml-4 space-y-1 opacity-90" id="tipsList">
+                        <!-- JS 填入 -->
+                    </ul>
+                </div>
+            </div>
+        </div>
+        
+        <footer class="mt-16 py-8 border-t border-slate-200 text-center">
+            <p class="text-slate-600 font-medium">Designed for Chinese Heritage Language Learners</p>
+            <p class="text-xs text-slate-400 mt-2 font-mono">Created by Sophia Wong</p>
+        </footer>
+    </div>
+
+    <script>
+        const I18N = {
+            'zh-TW': {
+                appTitle: "華語生字拼圖生成器",
+                downloadBtn: "下載 PDF",
+                modePair: "詞語配對",
+                modeSplit: "生字拆解",
+                settingsTitle: "參數設定",
+                labelTitle: "標題",
+                defaultTitlePair: "生詞複習拼圖",
+                defaultTitleSplit: "生字拆解拼圖",
+                labelGrid: "網格大小",
+                labelFont: "字型風格",
+                labelSize: "字體大小",
+                labelBgImage: "背景圖片",
+                optHints: "顯示輔助圖形 (★ ● ▲)",
+                optDistractors: "顯示外框字 (增加干擾)",
+                inputTitle: "內容輸入",
+                inputInstrPair: "自動將詞語切開，例如：[比較] -> [比 較]",
+                inputInstrSplit: "輸入單字，每個字會被從中間切開",
+                previewTitle: "預覽 (A4)",
+                tipsTitle: "使用建議",
+                tipsContent: "<li><strong>生詞配對：</strong>載入課文後，系統會自動將詞彙拆成兩字一組，方便拼圖練習。</li><li><strong>背景圖片：</strong>上傳圖片後，它會被「切碎」貼在拼圖上。拼對字就能看到完整圖片！</li>"
+            },
+            'zh-CN': {
+                appTitle: "华语生字拼图生成器",
+                downloadBtn: "下载 PDF",
+                modePair: "词语配对",
+                modeSplit: "生字拆解",
+                settingsTitle: "参数设置",
+                labelTitle: "标题",
+                defaultTitlePair: "生词复习拼图",
+                defaultTitleSplit: "生字拆解拼图",
+                labelGrid: "网格大小",
+                labelFont: "字体风格",
+                labelSize: "字体大小",
+                labelBgImage: "背景图片",
+                optHints: "显示辅助图形 (★ ● ▲)",
+                optDistractors: "显示外框字 (增加干扰)",
+                inputTitle: "内容输入",
+                inputInstrPair: "自动将词语切开，例如：[比较] -> [比 较]",
+                inputInstrSplit: "格式：输入单字，每个字会被从中间切开",
+                previewTitle: "预览 (A4)",
+                tipsTitle: "使用建议",
+                tipsContent: "<li><strong>生词配对：</strong>载入课文后，系统会自动将词汇拆成两字一组，方便拼图练习。</li><li><strong>背景图片：</strong>图片会随拼图切割，拼对字就能看到完整图片！</li>"
+            },
+            'en': {
+                appTitle: "Chinese Puzzle Generator",
+                downloadBtn: "Download PDF",
+                modePair: "Word Pairs",
+                modeSplit: "Char Split",
+                settingsTitle: "Settings",
+                labelTitle: "Title",
+                defaultTitlePair: "Word Review Puzzle",
+                defaultTitleSplit: "Character Split Puzzle",
+                labelGrid: "Grid Size",
+                labelFont: "Font Style",
+                labelSize: "Font Size",
+                labelBgImage: "Background Image",
+                optHints: "Show Shapes (★ ● ▲)",
+                optDistractors: "Show Outer Text",
+                inputTitle: "Input Content",
+                inputInstrPair: "Auto splits words, e.g., [Hello] -> [Hel lo]",
+                inputInstrSplit: "Format: Single characters (Split in half)",
+                previewTitle: "Preview (A4)",
+                tipsTitle: "Tips",
+                tipsContent: "<li><strong>Image Puzzle:</strong> Upload an image to create a picture puzzle underlying the text. Great for scaffolding!</li>"
+            }
+        };
+
+        let currentMode = 'split'; 
+        let currentLang = 'zh-TW';
+        let uploadedBgImage = null;
+
+        // --- 資料庫 ---
+        // 生字表 (Character Split)
+        const LESSON_CHARS = {
+            "1": "新 同 學 自 己 年 跟 比",
+            "2": "外 公 以 前 工 作 班 後",
+            "3": "去 近 買 東 西 魚 還 可",
+            "4": "出 先 週 末 晚 蛋 飯 現 點",
+            "5": "黃 綠 色 時 候 花 子 紅 白",
+            "6": "華 說 對 星 期 會 每 給 如 果",
+            "7": "起 累 早 洗 昨 過 別 忘 用 臉",
+            "8": "送 隻 狗 帶 散 步 貓 非 愛",
+            "9": "南 北 方 裡 校 門 口 因 為 所",
+            "10": "本 著 退 休 次 旅 行 法 國",
+            "11": "動 物 園 老 希 望 但 胖 真 長",
+            "12": "久 話 高 課 寫 沒 題 定 意 思"
+        };
+
+        // 生詞表 (Word Pair)
+        const LESSON_WORDS = {
+            "1": "比較 大家 方友朋 高興 跟 歡迎 今年 介紹 自己 看書 認識 現在 新 學 游泳 最 中文 張莉",
+            "2": "幫 電腦公司 工作 上班 外公 外婆 一樣 以前 銀行 醫生 做生意",
+            "3": "冰淇淋 超級市場 東西 附近 可以 米 買 牛肉 巧克力 青菜 糖果 要 魚",
+            "4": "出去 蛋炒飯 餓 漢堡 快點 了 麵 薯條 湯 晚餐/飯 先 已經 玉米 再 週末",
+            "5": "變 不錯 白色 春天 草 紅色 黃 還是 花 了 綠色 漂亮 秋天 時候 樹葉 天氣 院子 顏色 舒服",
+            "6": "拜年 放鞭炮 給 紅包 會 每 那天 年糕 如果 說 台灣 貼春聯 新年 下 星期 華人 農曆",
+            "7": "別 肥皂 乾淨 該 過 趕快 來不及 累 起床 刷牙 睡覺 晚上 忘 洗 洗澡 洗臉 用 知道 昨天",
+            "8": "不見了 寵物 帶 非常 狗 可愛 貓 去年 送給 上個月 牠們 兔子 餵 養 隻 散步",
+            "9": "北方 東方 方向 告訴 教室 南方 所以 它 校門口 西方 因為 足球場 指北針 指南針",
+            "10": "阿姨 本來 法國 舅舅 看 旅行 上海 台北 台南 退休 一次 住在 暑假",
+            "11": "不但 脖子 長頸鹿 大象 動物園 猴子 看到 老虎 胖 企鵝 玩 熊貓 希望 這一次 長 真",
+            "12": "啊 過來 很久 好好 看起來 沒問題 上課 說話 瘦 網路 寫 信 有意思 一定 影像 長高"
+        };
+
+        // 預設填充
+        const DATA_PAIRS_TW = "蜜 蜂\n風 景\n顏 色\n興 趣\n池 塘\n青 蛙\n眼 睛\n看 見";
+        const DATA_SPLIT_TW = "蜜\n蜂\n風\n景\n顏\n色\n興\n趣\n池\n塘";
+        const DATA_PAIRS_CN = "蜜 蜂\n风 景\n颜 色\n兴 趣\n池 塘\n青 蛙\n眼 睛\n看 见";
+        const DATA_SPLIT_CN = "蜜\n蜂\n风\n景\n颜\n色\n兴\n趣\n池\n塘";
+
+        const FONT_STACKS = {
+            'KaiTi': '"KaiTi", "BiauKai", "DFKai-SB", "STKaiti", "AR PL UKai CN", "AR PL UKai HK", "LXGW WenKai Screen", serif',
+            'Zhi Mang Xing': '"Zhi Mang Xing", cursive',
+            'Noto Serif TC': '"Noto Serif TC", serif',
+            'Noto Sans SC': '"Noto Sans SC", sans-serif'
+        };
+
+        // 初始化
+        function initApp() {
+            try {
+                if (typeof lucide !== 'undefined') lucide.createIcons();
+                changeLanguage(); 
+                setMode('split'); 
+                if (document.fonts) {
+                    document.fonts.ready.then(() => generatePuzzle()).catch(() => {});
+                }
+            } catch (e) { console.error(e); generatePuzzle(); }
+        }
+        window.onload = initApp;
+
+        // 背景圖片處理
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = new Image();
+                    img.onload = function() {
+                        uploadedBgImage = img;
+                        document.getElementById('bgFileName').innerText = file.name.substring(0, 10) + "...";
+                        generatePuzzle();
+                    }
+                    img.src = e.target.result;
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function clearBgImage() {
+            uploadedBgImage = null;
+            document.getElementById('bgFileName').innerText = "上傳圖片...";
+            document.getElementById('bgImageUpload').value = "";
+            generatePuzzle();
+        }
+
+        // 載入課文
+        function loadLessonData() {
+            const lesson = document.getElementById('lessonSelect').value;
+            if (!lesson) return;
+            
+            const t = I18N[currentLang];
+            let rawData, processedText, modeTitle;
+
+            if (currentMode === 'pair') {
+                rawData = LESSON_WORDS[lesson];
+                if (rawData) {
+                    const words = rawData.split(/[\s,，]+/);
+                    const pairLines = [];
+                    words.forEach(w => {
+                        w = w.trim();
+                        if (w.length >= 2) {
+                            const mid = Math.ceil(w.length / 2);
+                            pairLines.push(`${w.substring(0, mid)} ${w.substring(mid)}`);
+                        }
+                    });
+                    processedText = pairLines.join('\n');
+                    modeTitle = t.defaultTitlePair;
+                }
+            } else {
+                rawData = LESSON_CHARS[lesson];
+                if (rawData) {
+                    processedText = rawData.split(/[\s,，]+/).join('\n');
+                    modeTitle = t.defaultTitleSplit;
+                }
+            }
+
+            if (processedText) {
+                document.getElementById('wordInput').value = processedText;
+                document.getElementById('sheetTitle').value = `第${lesson}課：${modeTitle}`;
+                generatePuzzle();
+            }
+        }
+
+        // 語言與模式
+        function changeLanguage() {
+            currentLang = document.getElementById('uiLang').value;
+            const t = I18N[currentLang];
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                if (t[el.getAttribute('data-i18n')]) el.innerText = t[el.getAttribute('data-i18n')];
+            });
+            document.getElementById('tipsList').innerHTML = t.tipsContent;
+            updateInstructionText();
+        }
+
+        function updateInstructionText() {
+            const t = I18N[currentLang];
+            const instruction = document.getElementById('inputInstruction');
+            if (currentMode === 'pair') instruction.innerText = t.inputInstrPair;
+            else instruction.innerText = t.inputInstrSplit;
+            generatePuzzle();
+        }
+
+        function setMode(mode) {
+            currentMode = mode;
+            const btnPair = document.getElementById('btnPair');
+            const btnSplit = document.getElementById('btnSplit');
+            const inputArea = document.getElementById('wordInput');
+            const fontSizeSlider = document.getElementById('fontSize');
+            const fontSizeVal = document.getElementById('fontSizeVal');
+            
+            const activeClass = "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 shadow-inner";
+            const inactiveClass = "text-stone-500 hover:bg-stone-50";
+
+            if (mode === 'pair') {
+                btnPair.className = `flex-1 py-3 rounded-xl font-bold transition text-sm flex items-center justify-center gap-2 ${activeClass}`;
+                btnSplit.className = `flex-1 py-3 rounded-xl font-bold transition text-sm flex items-center justify-center gap-2 ${inactiveClass}`;
+                if (inputArea.value.length < 10) inputArea.value = (currentLang === 'zh-CN') ? DATA_PAIRS_CN : DATA_PAIRS_TW;
+                fontSizeSlider.value = 40; fontSizeVal.innerText = "40";
+            } else {
+                btnPair.className = `flex-1 py-3 rounded-xl font-bold transition text-sm flex items-center justify-center gap-2 ${inactiveClass}`;
+                btnSplit.className = `flex-1 py-3 rounded-xl font-bold transition text-sm flex items-center justify-center gap-2 ${activeClass}`;
+                if (inputArea.value.length < 10) inputArea.value = (currentLang === 'zh-CN') ? DATA_SPLIT_CN : DATA_SPLIT_TW;
+                fontSizeSlider.value = 80; fontSizeVal.innerText = "80";
+            }
+            document.getElementById('lessonSelect').value = "";
+            updateInstructionText();
+        }
+
+        // PDF 下載
+        async function handleDownloadPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+            const canvas1 = document.getElementById('mainCanvas');
+            const img1 = canvas1.toDataURL('image/jpeg', 1.0);
+            doc.addImage(img1, 'JPEG', 0, 0, 210, 297);
+            doc.save('Word_Puzzle.pdf');
+        }
+
+        function generatePuzzle() {
+            const opacity = document.getElementById('bgOpacity').value;
+            document.getElementById('opacityVal').innerText = Math.round(opacity * 100) + "%";
+            drawPuzzleLogic(document.getElementById('mainCanvas'));
+        }
+
+        function drawPuzzleLogic(canvas) {
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const WIDTH = 2480, HEIGHT = 3508;
+            canvas.width = WIDTH; canvas.height = HEIGHT;
+
+            ctx.fillStyle = "white"; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+            
+            const title = document.getElementById('sheetTitle').value;
+            const gridSize = parseInt(document.getElementById('gridSize').value);
+            const rawText = document.getElementById('wordInput').value;
+            const fontSize = parseInt(document.getElementById('fontSize').value) * 3.5;
+            const fontFamily = FONT_STACKS[document.getElementById('fontStyle').value] || 'serif';
+            const showHints = document.getElementById('showHints').checked;
+            const fillEdges = document.getElementById('fillEdges').checked;
+            const bgOpacity = parseFloat(document.getElementById('bgOpacity').value);
+
+            ctx.fillStyle = "#1c1917"; 
+            ctx.font = `bold 100px ${FONT_STACKS['KaiTi']}`;
+            ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText(title, WIDTH / 2, 200);
+
+            let items = [];
+            const lines = rawText.split(/[\n,，\s]+/); 
+            if (currentMode === 'pair') {
+                for (let i = 0; i < lines.length - 1; i += 2) items.push({ type: 'pair', a: lines[i], b: lines[i+1] });
+            } else {
+                lines.forEach(char => { if (char.trim()) items.push({ type: 'split', text: char.trim() }); });
+            }
+            
+            const totalNeeded = (gridSize * (gridSize - 1)) * 2 + (fillEdges ? gridSize * 4 : 0);
+            document.getElementById('wordCountBadge').innerText = `${items.length} / 需 ${totalNeeded} 詞`;
+            if (items.length === 0) return;
+
+            let filledItems = [...items];
+            while (filledItems.length < totalNeeded) filledItems = filledItems.concat(items);
+            
+            let itemIdx = 0;
+            let vEdges = [], hEdges = [];
+            let outerTop=[], outerBottom=[], outerLeft=[], outerRight=[];
+
+            // 分配數據
+            for (let r = 0; r < gridSize; r++) {
+                hEdges[r] = [];
+                for (let c = 0; c < gridSize - 1; c++) hEdges[r][c] = filledItems[itemIdx++];
+            }
+            for (let r = 0; r < gridSize - 1; r++) {
+                vEdges[r] = [];
+                for (let c = 0; c < gridSize; c++) vEdges[r][c] = filledItems[itemIdx++];
+            }
+            if (fillEdges) {
+                for (let i=0; i<gridSize; i++) outerTop[i] = filledItems[itemIdx++];
+                for (let i=0; i<gridSize; i++) outerBottom[i] = filledItems[itemIdx++];
+                for (let i=0; i<gridSize; i++) outerLeft[i] = filledItems[itemIdx++];
+                for (let i=0; i<gridSize; i++) outerRight[i] = filledItems[itemIdx++];
+            }
+
+            // 繪圖參數：智慧置中計算
+            const safeMarginX = 150; 
+            const headerHeight = 450; // 標題區高度 (稍微增加以確保不壓標題)
+            const footerHeight = 250; // 頁腳區高度
+            
+            const maxW = WIDTH - safeMarginX * 2;
+            const maxH = HEIGHT - headerHeight - footerHeight;
+            
+            const cellSize = Math.min(maxW / gridSize, maxH / gridSize);
+            const totalGridW = cellSize * gridSize;
+            const totalGridH = cellSize * gridSize;
+            
+            const startX = (WIDTH - totalGridW) / 2;
+            // 垂直置中：在標題與頁腳之間的可視空間中置中
+            const startY = headerHeight + (maxH - totalGridH) / 2;
+
+            ctx.lineWidth = 4; ctx.strokeStyle = "#333";
+
+            // 繪製格線與內容
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    const cx = startX + c * cellSize;
+                    const cy = startY + r * cellSize;
+
+                    // 1. 背景圖 (如果有的話)
+                    if (uploadedBgImage) {
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.rect(cx, cy, cellSize, cellSize);
+                        ctx.clip();
+                        ctx.globalAlpha = bgOpacity;
+                        
+                        const srcW = uploadedBgImage.width / gridSize;
+                        const srcH = uploadedBgImage.height / gridSize;
+                        const srcX = c * srcW;
+                        const srcY = r * srcH;
+                        
+                        ctx.drawImage(uploadedBgImage, srcX, srcY, srcW, srcH, cx, cy, cellSize, cellSize);
+                        ctx.restore();
+                    }
+
+                    // 2. 畫框線
+                    ctx.save();
+                    ctx.strokeRect(cx, cy, cellSize, cellSize);
+                    ctx.restore();
+
+                    // 3. 文字裁切 (支援溢出)
+                    const bleed = cellSize * 0.5;
+                    ctx.save();
+                    ctx.beginPath();
+                    let clipTop = cy, clipRight = cx+cellSize, clipBottom = cy+cellSize, clipLeft = cx;
+                    if (fillEdges && r===0) clipTop -= bleed;
+                    if (fillEdges && r===gridSize-1) clipBottom += bleed;
+                    if (fillEdges && c===0) clipLeft -= bleed;
+                    if (fillEdges && c===gridSize-1) clipRight += bleed;
+                    ctx.rect(clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+                    ctx.clip();
+
+                    // 4. 文字繪製
+                    ctx.font = `${fontSize}px ${fontFamily}`;
+                    ctx.fillStyle = "#000";
+                    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                    const padding = cellSize * 0.15;
+
+                    // TOP
+                    if (r > 0 || (fillEdges && r===0)) {
+                        let item = (r > 0) ? vEdges[r-1][c] : outerTop[c];
+                        let seed = (r*1000)+c+500;
+                        let text = "", outer = "";
+                        if (currentMode === 'pair') {
+                            text = item.b; // 內部顯示 b
+                            if (fillEdges && r===0) outer = item.a; // 外溢顯示 a
+                        } else {
+                            text = item.text;
+                        }
+                        
+                        // 繪製
+                        let ty = cy + (currentMode==='pair' ? padding : 0);
+                        if (r===0 && fillEdges && currentMode==='pair') ctx.fillText(outer, cx+cellSize/2, cy-padding);
+                        
+                        if (currentMode === 'split') ctx.fillText(text, cx+cellSize/2, cy);
+                        else ctx.fillText(text, cx+cellSize/2, ty);
+                        
+                        drawHint(ctx, cx + cellSize * 0.75, cy + padding, seed, fontSize/3, showHints);
+                    }
+
+                    // BOTTOM
+                    if (r < gridSize-1 || (fillEdges && r===gridSize-1)) {
+                        let item = (r < gridSize-1) ? vEdges[r][c] : outerBottom[c];
+                        let seed = ((r+1)*1000)+c+500;
+                        let text = "", outer = "";
+                        if (currentMode === 'pair') {
+                            text = item.a; 
+                            if (fillEdges && r===gridSize-1) outer = item.b; 
+                        } else {
+                            text = item.text;
+                        }
+                        
+                        let ty = cy + cellSize - (currentMode==='pair' ? padding : 0);
+                        if (r===gridSize-1 && fillEdges && currentMode==='pair') ctx.fillText(outer, cx+cellSize/2, cy+cellSize+padding);
+                        
+                        if (currentMode === 'split') ctx.fillText(text, cx+cellSize/2, cy+cellSize);
+                        else ctx.fillText(text, cx+cellSize/2, ty);
+
+                        drawHint(ctx, cx + cellSize * 0.75, cy + cellSize - padding, seed, fontSize/3, showHints);
+                    }
+
+                    // LEFT
+                    if (c > 0 || (fillEdges && c===0)) {
+                        let item = (c > 0) ? hEdges[r][c-1] : outerLeft[r];
+                        let seed = (r*1000)+c;
+                        let text = "", outer = "";
+                        if (currentMode === 'pair') {
+                            text = item.b;
+                            if (fillEdges && c===0) outer = item.a;
+                        } else {
+                            text = item.text;
+                        }
+
+                        let tx = cx + (currentMode==='pair' ? padding : 0);
+                        if (c===0 && fillEdges && currentMode==='pair') ctx.fillText(outer, cx-padding, cy+cellSize/2);
+
+                        if (currentMode === 'split') ctx.fillText(text, cx, cy+cellSize/2);
+                        else ctx.fillText(text, tx, cy+cellSize/2);
+
+                        drawHint(ctx, cx + padding, cy + cellSize * 0.25, seed, fontSize/3, showHints);
+                    }
+
+                    // RIGHT
+                    if (c < gridSize-1 || (fillEdges && c===gridSize-1)) {
+                        let item = (c < gridSize-1) ? hEdges[r][c] : outerRight[r];
+                        let seed = (r*1000)+c+1;
+                        let text = "", outer = "";
+                        if (currentMode === 'pair') {
+                            text = item.a;
+                            if (fillEdges && c===gridSize-1) outer = item.b;
+                        } else {
+                            text = item.text;
+                        }
+
+                        let tx = cx + cellSize - (currentMode==='pair' ? padding : 0);
+                        if (c===gridSize-1 && fillEdges && currentMode==='pair') ctx.fillText(outer, cx+cellSize+padding, cy+cellSize/2);
+
+                        if (currentMode === 'split') ctx.fillText(text, cx+cellSize, cy+cellSize/2);
+                        else ctx.fillText(text, tx, cy+cellSize/2);
+
+                        drawHint(ctx, cx + cellSize - padding, cy + cellSize * 0.25, seed, fontSize/3, showHints);
+                    }
+
+                    ctx.restore();
+                }
+            }
+
+            ctx.fillStyle = "#9ca3af"; ctx.font = "24px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("Created by Sophia Wong", WIDTH / 2, HEIGHT - 100);
+        }
+
+        function drawHint(ctx, x, y, seed, size, show) {
+            if (!show) return;
+            const symbols = ['●', '★', '▲', '■', '♦', '♥', '✚', '✖'];
+            const char = symbols[seed % symbols.length];
+            ctx.save(); ctx.fillStyle = "#cbd5e1"; ctx.font = `${size}px sans-serif`;
+            ctx.fillText(char, x, y); ctx.restore();
+        }
+    </script>
+</body>
+</html>
